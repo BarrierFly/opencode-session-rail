@@ -7,7 +7,7 @@ Make the thumb always usable and give the rail pointer feedback.
 - The thumb is clamped to the rail and painted as one complete bar above the markers, so it is never clipped at the bottom and can be grabbed on every row it covers. A marker on the same row still jumps on a plain click; only a pointer move turns the press into a drag.
 - A thumb is hidden when the content fits the viewport: a full-height bar could not move and would cover every marker.
 - Clicking empty track now starts a drag as well. The press jumps proportionally and stays active, so holding the button and moving keeps scrubbing without a second click.
-- Hovering the thumb or a marker lights its edge and tints the single cell hugging each end of the control, so the glow reads as a thin ring rather than a block; pressing darkens the control and paints a drop shadow. Pointer moves repaint through the overlay instead of re-running the controller sync.
+- Hovering the thumb or a marker lights the control in place: the thumb's end cells and the marker's own cell change colour, with nothing painted outside the control. Markers rest in a dim colour so the glow is clearly brighter. Pressing darkens the control in place. Pointer moves repaint through the overlay instead of re-running the controller sync.
 - Track-drag mapping now uses the same proportional mapping as the click, so a press does not snap the thumb on the first drag frame.
 - Tests: a render-level test for clipping, hover, and press painting; overlay tests for hover in/out, a track press continuing as a drag, and interaction-only repaints; an integration test for hovering and dragging from empty track.
 

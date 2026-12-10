@@ -6,15 +6,13 @@ export interface RailTheme {
   readonly background: RGBA
   readonly textBase: RGBA
   readonly textMuted: RGBA
+  /** Dimmer colour for inactive markers, so a hovered marker's glow stands out. */
+  readonly markerMuted: RGBA
   readonly textFaint: RGBA
   readonly actionPrimary: RGBA
   readonly scrollbar: RGBA
   /** Foreground of a hovered control's edge. */
   readonly glow: RGBA
-  /** Faint tint of the single cell hugging a hovered control's edge. */
-  readonly glowRing: RGBA
-  /** Drop shadow painted next to a pressed control. */
-  readonly shadow: RGBA
   /** Foreground of a pressed control. */
   readonly pressed: RGBA
 }
@@ -30,7 +28,7 @@ export interface RailView {
   readonly theme: RailTheme
   /** `TextAttributes.BOLD` from the host's OpenTUI instance. */
   readonly bold: number
-  /** Pointer state for the hover glow and press shadow. */
+  /** Pointer state for the hover glow and press colour. */
   readonly interaction?: RailInteraction
 }
 
@@ -44,6 +42,10 @@ export interface RailView {
  * complete bar wherever it sits and can be grabbed on every row it covers.
  * Markers that fall inside it stay visible as colour notches in the bar, using
  * the thumb glyph so the bar never has holes.
+ *
+ * Hover and press never paint outside the control: only the control's own glyph
+ * changes colour. Markers use a deliberately dim colour so the hover glow is
+ * easy to notice on a one-cell rail.
  */
 export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, offsetY = 0): void {
   const { width, height, theme } = view
@@ -71,7 +73,7 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     rowMarkers.set(tick.row, { id: tick.id, current: index === view.currentIndex })
   }
 
-  // Rows a control occupies; rings, shadows and arrows never overwrite them.
+  // Rows a control occupies; arrows never overwrite them.
   const occupied = new Set<number>()
   if (thumb) {
     for (let y = thumb.top; y < thumb.top + thumb.height; y++) occupied.add(y)
@@ -88,7 +90,7 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const isPressed = sameControl(pressed, control)
     const isHovered = !isPressed && sameControl(hover, control)
     const glyph = current ? view.glyphs.markerCurrent : view.glyphs.marker
-    let color = current ? theme.actionPrimary : theme.textMuted
+    let color = current ? theme.actionPrimary : theme.markerMuted
     let attributes = current ? view.bold : 0
     if (isPressed) {
       color = theme.pressed
@@ -118,27 +120,11 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
       } else {
         const marker = rowMarkers.get(y)
         if (marker) {
-          color = marker.current ? theme.actionPrimary : theme.textMuted
+          color = marker.current ? theme.actionPrimary : theme.markerMuted
           attributes = marker.current ? view.bold : 0
         }
       }
       buffer.setCell(offsetX, offsetY + y, view.glyphs.thumb, color, theme.background, attributes)
-    }
-  }
-
-  if (hover && !sameControl(pressed, hover)) {
-    for (const row of ringRows(hover, thumb, markerRows, height)) {
-      if (occupied.has(row)) continue
-      // A faint one-cell tint just outside the control reads as a thin glow ring
-      // instead of a solid block of colour.
-      buffer.setCell(offsetX, offsetY + row, " ", theme.textFaint, theme.glowRing)
-    }
-  }
-
-  if (pressed) {
-    const row = shadowRow(pressed, thumb, markerRows, height)
-    if (row !== undefined && !occupied.has(row)) {
-      buffer.setCell(offsetX, offsetY + row, " ", theme.textFaint, theme.shadow)
     }
   }
 
@@ -164,42 +150,6 @@ function hasOffscreen(ticks: readonly RailTick[], side: "above" | "below"): bool
   return false
 }
 
-/** The single cells hugging a hovered control's top and bottom edges. */
-function ringRows(
-  control: RailControl,
-  thumb: ThumbGeometry | undefined,
-  markerRows: ReadonlyMap<string, number>,
-  height: number,
-): number[] {
-  const rows: number[] = []
-  if (control.kind === "thumb") {
-    if (!thumb) return rows
-    rows.push(thumb.top - 1, thumb.top + thumb.height)
-  } else {
-    const row = markerRows.get(control.id)
-    if (row === undefined) return rows
-    rows.push(row - 1, row + 1)
-  }
-  return rows.filter((row) => row >= 0 && row < height)
-}
-
-/** The row that carries a pressed control's drop shadow. */
-function shadowRow(
-  control: RailControl,
-  thumb: ThumbGeometry | undefined,
-  markerRows: ReadonlyMap<string, number>,
-  height: number,
-): number | undefined {
-  if (control.kind === "thumb") {
-    if (!thumb) return undefined
-    const below = thumb.top + thumb.height
-    return below < height ? below : thumb.top > 0 ? thumb.top - 1 : undefined
-  }
-  const row = markerRows.get(control.id)
-  if (row === undefined) return undefined
-  return row + 1 < height ? row + 1 : row > 0 ? row - 1 : undefined
-}
-
 /**
  * Mix two colours through their 8-bit channels. The plugin only receives
  * `RGBA` instances from the host theme, so the existing instance's constructor
@@ -217,13 +167,6 @@ export function mixColor(left: RGBA, right: RGBA, amount: number): RGBA {
     Math.round(lb + (rb - lb) * t),
     Math.round(la + (ra - la) * t),
   )
-}
-
-/** Move a colour toward black, used for a pressed control's drop shadow. */
-export function shadeColor(color: RGBA, amount: number): RGBA {
-  const factory = rgbaFactory(color)
-  if (!factory) return color
-  return mixColor(color, factory.fromInts(0, 0, 0, 255), amount)
 }
 
 function rgbaFactory(color: RGBA): { fromInts: (r: number, g: number, b: number, a?: number) => RGBA } | undefined {

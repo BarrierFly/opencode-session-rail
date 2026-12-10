@@ -23,7 +23,7 @@ import { controlAtRail, dragThumbTop, hitTestRail, thumbScrollTop, trackGrabOffs
 import { buildMarkers, type MarkerMessage } from "./markers.js"
 import { RailOverlay, type OverlayGeometry, type RailCore } from "./overlay.js"
 import { currentMarkerIndex, projectMarkers, projectThumb, rowToContentY } from "./projection.js"
-import { mixColor, shadeColor, type RailTheme } from "./render.js"
+import { mixColor, type RailTheme } from "./render.js"
 
 export interface RailControllerOptions {
   readonly context: Context
@@ -872,14 +872,13 @@ export class RailController {
       background,
       textBase: theme.text.base,
       textMuted: theme.text.muted,
+      // Markers sit one step below the muted text so a hovered marker's accent
+      // glow is clearly brighter than its resting state.
+      markerMuted: mixColor(theme.text.muted, background, 0.35),
       textFaint: theme.text.faint,
       actionPrimary: action,
       scrollbar,
       glow,
-      // A very faint accent tint for the one-cell ring hugging a hovered
-      // control, so the edge reads as lit without a solid block of colour.
-      glowRing: mixColor(background, glow, 0.12),
-      shadow: shadeColor(background, 0.65),
       pressed: mixColor(scrollbar, background, 0.35),
     }
   }

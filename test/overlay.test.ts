@@ -16,12 +16,11 @@ function theme(): RailView["theme"] {
     background: bg,
     textBase: fg,
     textMuted: RGBA.fromInts(160, 160, 160, 255),
+    markerMuted: RGBA.fromInts(110, 110, 110, 255),
     textFaint: RGBA.fromInts(100, 100, 100, 255),
     actionPrimary: accent,
     scrollbar: RGBA.fromInts(200, 200, 200, 255),
     glow: RGBA.fromInts(0, 255, 255, 255),
-    glowRing: RGBA.fromInts(0, 30, 30, 255),
-    shadow: RGBA.fromInts(20, 20, 20, 255),
     pressed: RGBA.fromInts(120, 120, 120, 255),
   }
 }
