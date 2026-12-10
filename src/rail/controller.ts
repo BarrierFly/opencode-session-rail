@@ -876,8 +876,9 @@ export class RailController {
       actionPrimary: action,
       scrollbar,
       glow,
-      // A faint halo of the accent colour so a one-cell rail still reads as lit.
-      glowBackground: mixColor(background, glow, 0.28),
+      // A very faint accent tint for the one-cell ring hugging a hovered
+      // control, so the edge reads as lit without a solid block of colour.
+      glowRing: mixColor(background, glow, 0.12),
       shadow: shadeColor(background, 0.65),
       pressed: mixColor(scrollbar, background, 0.35),
     }

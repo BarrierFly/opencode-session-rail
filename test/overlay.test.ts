@@ -20,7 +20,7 @@ function theme(): RailView["theme"] {
     actionPrimary: accent,
     scrollbar: RGBA.fromInts(200, 200, 200, 255),
     glow: RGBA.fromInts(0, 255, 255, 255),
-    glowBackground: RGBA.fromInts(0, 64, 64, 255),
+    glowRing: RGBA.fromInts(0, 30, 30, 255),
     shadow: RGBA.fromInts(20, 20, 20, 255),
     pressed: RGBA.fromInts(120, 120, 120, 255),
   }

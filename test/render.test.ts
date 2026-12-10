@@ -26,7 +26,7 @@ const muted = RGBA.fromInts(160, 160, 160, 255)
 const accent = RGBA.fromInts(0, 255, 0, 255)
 const scrollbar = RGBA.fromInts(200, 200, 200, 255)
 const glow = RGBA.fromInts(0, 255, 255, 255)
-const glowBackground = RGBA.fromInts(0, 64, 64, 255)
+const glowRing = RGBA.fromInts(0, 30, 30, 255)
 const shadow = RGBA.fromInts(20, 20, 20, 255)
 const pressed = RGBA.fromInts(120, 120, 120, 255)
 
@@ -39,7 +39,7 @@ function theme(): RailTheme {
     actionPrimary: accent,
     scrollbar,
     glow,
-    glowBackground,
+    glowRing,
     shadow,
     pressed,
   }
@@ -93,21 +93,25 @@ describe("rail rendering", () => {
     expect(cells.has("0,8")).toBe(false)
   })
 
-  test("hovering the thumb glows its edges and lights the halo row", () => {
+  test("hovering the thumb lights its end cells and rings the row just outside", () => {
     const cells = paint(view({ interaction: { hover: { kind: "thumb" } } }))
     expect(cell(cells, 2).fg).toEqual(glow)
-    expect(cell(cells, 2).bg).toEqual(glowBackground)
     expect(cell(cells, 3).fg).toEqual(glow)
-    // The row just below the thumb (row 4) is the halo.
-    expect(cell(cells, 4).bg).toEqual(glowBackground)
+    // The control keeps its own glyph; only the glyph colour changes.
+    expect(cell(cells, 2).char).toBe("█")
+    expect(cell(cells, 2).bg).toEqual(background)
+    // The row just below the thumb (row 4) carries the thin ring tint.
+    expect(cell(cells, 4).bg).toEqual(glowRing)
+    expect(cell(cells, 4).char).toBe(" ")
   })
 
-  test("hovering a marker glows that row and its neighbours", () => {
+  test("hovering a marker lights that row and rings only its neighbours", () => {
     const cells = paint(view({ interaction: { hover: { kind: "marker", id: "b" } } }))
     expect(cell(cells, 6).fg).toEqual(glow)
-    expect(cell(cells, 6).bg).toEqual(glowBackground)
-    expect(cell(cells, 5).bg).toEqual(glowBackground)
-    expect(cell(cells, 7).bg).toEqual(glowBackground)
+    expect(cell(cells, 6).char).toBe("•")
+    expect(cell(cells, 6).bg).toEqual(background)
+    expect(cell(cells, 5).bg).toEqual(glowRing)
+    expect(cell(cells, 7).bg).toEqual(glowRing)
   })
 
   test("pressing a control darkens it and drops a shadow below it", () => {
@@ -115,6 +119,7 @@ describe("rail rendering", () => {
     expect(cell(cells, 2).fg).toEqual(pressed)
     expect(cell(cells, 3).fg).toEqual(pressed)
     expect(cell(cells, 4).bg).toEqual(shadow)
+    expect(cell(cells, 4).char).toBe(" ")
   })
 
   test("a pressed marker carries its own shadow", () => {

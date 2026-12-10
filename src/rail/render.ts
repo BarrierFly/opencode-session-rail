@@ -11,8 +11,8 @@ export interface RailTheme {
   readonly scrollbar: RGBA
   /** Foreground of a hovered control's edge. */
   readonly glow: RGBA
-  /** Halo painted just outside a hovered control. */
-  readonly glowBackground: RGBA
+  /** Faint tint of the single cell hugging a hovered control's edge. */
+  readonly glowRing: RGBA
   /** Drop shadow painted next to a pressed control. */
   readonly shadow: RGBA
   /** Foreground of a pressed control. */
@@ -71,7 +71,7 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     rowMarkers.set(tick.row, { id: tick.id, current: index === view.currentIndex })
   }
 
-  // Rows a control occupies; halos, shadows and arrows never overwrite them.
+  // Rows a control occupies; rings, shadows and arrows never overwrite them.
   const occupied = new Set<number>()
   if (thumb) {
     for (let y = thumb.top; y < thumb.top + thumb.height; y++) occupied.add(y)
@@ -89,17 +89,14 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const isHovered = !isPressed && sameControl(hover, control)
     const glyph = current ? view.glyphs.markerCurrent : view.glyphs.marker
     let color = current ? theme.actionPrimary : theme.textMuted
-    let background = theme.background
     let attributes = current ? view.bold : 0
     if (isPressed) {
       color = theme.pressed
-      background = theme.glowBackground
     } else if (isHovered) {
       color = theme.glow
-      background = theme.glowBackground
       attributes = view.bold
     }
-    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, background, attributes)
+    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, theme.background, attributes)
   }
 
   if (thumb) {
@@ -108,17 +105,15 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const isHovered = !isPressed && sameControl(hover, control)
     const bottom = thumb.top + thumb.height
     for (let y = thumb.top; y < bottom; y++) {
-      // The glow marks the bar's two ends; its body keeps the bar colour so a
+      // Hover lights the bar's two end cells; the body keeps the bar colour so a
       // tall thumb does not become a solid block of accent.
       const edge = thumb.height > 1 && (y === thumb.top || y === bottom - 1)
       let color = theme.scrollbar
-      let background = theme.background
       let attributes = 0
       if (isPressed) {
         color = theme.pressed
       } else if (isHovered && edge) {
         color = theme.glow
-        background = theme.glowBackground
         attributes = view.bold
       } else {
         const marker = rowMarkers.get(y)
@@ -127,21 +122,23 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
           attributes = marker.current ? view.bold : 0
         }
       }
-      buffer.setCell(offsetX, offsetY + y, view.glyphs.thumb, color, background, attributes)
+      buffer.setCell(offsetX, offsetY + y, view.glyphs.thumb, color, theme.background, attributes)
     }
   }
 
   if (hover && !sameControl(pressed, hover)) {
-    for (const row of haloRows(hover, thumb, markerRows, height)) {
+    for (const row of ringRows(hover, thumb, markerRows, height)) {
       if (occupied.has(row)) continue
-      buffer.setCell(offsetX, offsetY + row, " ", theme.glowBackground, theme.glowBackground)
+      // A faint one-cell tint just outside the control reads as a thin glow ring
+      // instead of a solid block of colour.
+      buffer.setCell(offsetX, offsetY + row, " ", theme.textFaint, theme.glowRing)
     }
   }
 
   if (pressed) {
     const row = shadowRow(pressed, thumb, markerRows, height)
     if (row !== undefined && !occupied.has(row)) {
-      buffer.setCell(offsetX, offsetY + row, " ", theme.shadow, theme.shadow)
+      buffer.setCell(offsetX, offsetY + row, " ", theme.textFaint, theme.shadow)
     }
   }
 
@@ -167,8 +164,8 @@ function hasOffscreen(ticks: readonly RailTick[], side: "above" | "below"): bool
   return false
 }
 
-/** The faint rows just outside a hovered control's edges. */
-function haloRows(
+/** The single cells hugging a hovered control's top and bottom edges. */
+function ringRows(
   control: RailControl,
   thumb: ThumbGeometry | undefined,
   markerRows: ReadonlyMap<string, number>,
