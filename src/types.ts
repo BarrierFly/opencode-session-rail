@@ -75,6 +75,16 @@ export interface ThumbGeometry {
   readonly height: number
 }
 
+/** A control the pointer can hover or press on the rail. */
+export type RailControl =
+  | { readonly kind: "thumb" }
+  | { readonly kind: "marker"; readonly id: string }
+
+export interface RailInteraction {
+  readonly hover?: RailControl
+  readonly pressed?: RailControl
+}
+
 export interface RailViewport {
   readonly screenX: number
   readonly screenY: number

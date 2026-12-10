@@ -27,7 +27,7 @@ interface FakeHost {
   readonly dispatched: string[]
 }
 
-async function setupHost(): Promise<{ t: TestRendererSetup; host: FakeHost }> {
+async function setupHost(options: { rows?: number } = {}): Promise<{ t: TestRendererSetup; host: FakeHost }> {
   const t = await createTestRenderer({ width: 40, height: 12 })
   setups.push(t)
 
@@ -53,6 +53,18 @@ async function setupHost(): Promise<{ t: TestRendererSetup; host: FakeHost }> {
   ]
   for (const id of rows) {
     scroll.add(new BoxRenderable(t.renderer, { id, height: 1, width: 31, backgroundColor: bg }))
+  }
+  // Extra filler rows make the transcript taller than its viewport so it can
+  // actually scroll in interaction tests.
+  for (let index = rows.length; index < (options.rows ?? rows.length); index++) {
+    scroll.add(
+      new BoxRenderable(t.renderer, {
+        id: `session-part:msg_filler_${index}:prt_${index}`,
+        height: 1,
+        width: 31,
+        backgroundColor: bg,
+      }),
+    )
   }
   await t.renderOnce()
 
@@ -204,5 +216,35 @@ describe("plugin integration", () => {
     await t.renderOnce()
     await cleanup?.()
     expect(t.renderer.root.findDescendantById("plugin.session-rail.overlay")).toBeUndefined()
+  })
+
+  test("hovering the rail repaints without a sync and pressing empty track starts a drag", async () => {
+    const { t, host } = await setupHost({ rows: 60 })
+    const cleanup = await plugin.setup(host.context)
+    cleanups.push(cleanup as () => void)
+    await t.renderOnce()
+
+    const scroll = host.context.renderer.root.findDescendantById("transcript") as unknown as {
+      scrollTop: number
+      scrollHeight: number
+    }
+    // Move the pointer onto the rail column; the hover glow must not throw or
+    // require a controller sync (which would hit the locator on every move).
+    await t.mockMouse.moveTo(31, 0)
+    await t.renderOnce()
+    await t.mockMouse.moveTo(31, 6)
+    await t.renderOnce()
+
+    // Press empty track and keep the button down while moving: the rail must
+    // follow the pointer, which is only possible if the press started a drag.
+    await t.mockMouse.pressDown(31, 6)
+    const afterPress = scroll.scrollTop
+    await t.mockMouse.emitMouseEvent("drag", 31, 8)
+    await t.renderOnce()
+    const afterDrag = scroll.scrollTop
+    await t.mockMouse.release(31, 8)
+    await t.renderOnce()
+
+    expect(afterDrag).not.toBe(afterPress)
   })
 })

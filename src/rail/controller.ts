@@ -4,6 +4,8 @@ import type { DiagnosticsSnapshot, JumpDiagnostic } from "../diagnose.js"
 import type {
   Marker,
   RailConfig,
+  RailControl,
+  RailInteraction,
   RailMemory,
   RailTick,
   ThumbGeometry,
@@ -17,10 +19,11 @@ import { TranscriptHost } from "../host/transcript.js"
 import { executeJump } from "../jump/execute.js"
 import { Calibration } from "./calibration.js"
 import { resolveRailRect, type RailRect } from "./geometry.js"
-import { hitTestRail, dragThumbTop, thumbScrollTop } from "./input.js"
+import { controlAtRail, dragThumbTop, hitTestRail, thumbScrollTop, trackGrabOffset } from "./input.js"
 import { buildMarkers, type MarkerMessage } from "./markers.js"
 import { RailOverlay, type OverlayGeometry, type RailCore } from "./overlay.js"
 import { currentMarkerIndex, projectMarkers, projectThumb, rowToContentY } from "./projection.js"
+import { mixColor, shadeColor, type RailTheme } from "./render.js"
 
 export interface RailControllerOptions {
   readonly context: Context
@@ -79,7 +82,17 @@ export class RailController {
   private scheduled = false
   private syncTimer: ReturnType<typeof setTimeout> | undefined
   private disposed = false
-  private drag: { grabOffset: number; active: boolean } | undefined
+  private drag:
+    | {
+        readonly grabOffset: number
+        /** Marker on the pressed row; jumped to if the press never becomes a drag. */
+        readonly pendingMarker?: Marker
+        moved: boolean
+        active: boolean
+      }
+    | undefined
+  private hoverRow: number | undefined
+  private pressedControl: RailControl | undefined
   private jumpToken = { cancelled: false }
 
   constructor(options: RailControllerOptions) {
@@ -98,6 +111,7 @@ export class RailController {
       onDrag: (row) => this.onDrag(row),
       onRelease: () => this.onRelease(),
       onScroll: (delta) => this.onScroll(delta),
+      onHover: (row) => this.onHover(row),
     })
   }
 
@@ -109,6 +123,7 @@ export class RailController {
     const renderer = this.context.renderer
     const onResize = () => {
       this.drag = undefined
+      this.resetPointer()
       this.calibration.reset()
       this.scheduleSync()
     }
@@ -393,6 +408,10 @@ export class RailController {
       viewportHeight: scroll.viewport,
       scrollTop: scroll.top,
     })
+    // A thumb on content that fits would be a full-height bar covering every
+    // marker, so it is hidden until there is something to scroll. Rendering,
+    // hit testing and dragging all read the same value through thumbShown().
+    const showThumb = this.thumbShown()
 
     const view: RailView = {
       width: railRect.width,
@@ -400,10 +419,11 @@ export class RailController {
       ticks: this.ticks,
       currentIndex: this.currentIndex,
       thumb: this.thumb,
-      showThumb: this.config.showThumb,
+      showThumb,
       glyphs: this.config.glyphs,
       theme: this.theme(),
       bold: this.core.TextAttributes.BOLD,
+      interaction: this.interaction(railRect),
     }
     const geometry: OverlayGeometry = {
       x: railRect.x,
@@ -459,6 +479,7 @@ export class RailController {
     this.hostOffs.push(
       host.onResize(() => {
         this.drag = undefined
+        this.resetPointer()
         this.scheduleSync()
       }),
     )
@@ -494,6 +515,7 @@ export class RailController {
     this.autoEnableState = "idle"
     this.toasted.clear()
     this.drag = undefined
+    this.resetPointer()
   }
 
   private leaveSession(): void {
@@ -518,6 +540,7 @@ export class RailController {
     this.lastLocateAt = 0
     this.calibration.reset()
     this.drag = undefined
+    this.resetPointer()
   }
 
   private refreshMessages(sessionID: string): void {
@@ -625,37 +648,63 @@ export class RailController {
       height: this.lastRailRect.height,
       ticks: this.ticks,
       thumb: this.thumb,
-      showThumb: this.config.showThumb,
+      showThumb: this.thumbShown(),
     })
-    if (!hit) return
+    if (!hit) {
+      this.pressedControl = undefined
+      return
+    }
+    // Freeze the pressed control at press time. A thumb or track press becomes a
+    // thumb drag, so it highlights the thumb even when the pointer leaves the
+    // rail; a marker press keeps its own highlight until release.
+    this.pressedControl = hit.type === "marker" ? { kind: "marker", id: hit.tick.id } : { kind: "thumb" }
+    this.overlay.setInteraction(this.interaction(this.lastRailRect))
 
     if (hit.type === "thumb") {
-      this.drag = { grabOffset: hit.grabOffset, active: true }
+      // A marker on this row still jumps on a plain click. Moving the pointer
+      // turns the press into a thumb drag instead, so the bar is both complete
+      // and grabbable without losing the marker.
+      const marker = hit.marker ? this.markersByID.get(hit.marker.tick.id) : undefined
+      this.drag = {
+        grabOffset: hit.grabOffset,
+        ...(marker === undefined ? {} : { pendingMarker: marker }),
+        moved: false,
+        active: true,
+      }
       this.host.setSticky(false)
+      this.scheduleSync()
       return
     }
     if (hit.type === "marker") {
       const marker = this.markersByID.get(hit.tick.id)
-      if (marker) this.jumpToMarker(marker)
+      if (marker) void this.jumpToMarker(marker)
       return
     }
 
-    const contentY = rowToContentY({
-      height: this.lastRailRect.height,
-      contentHeight: this.lastScroll?.height ?? 0,
-      row: hit.row,
-    })
+    // Track press: jump proportionally to the pressed row, then keep the press
+    // alive as a drag so the user can hold the button and keep scrubbing.
+    const height = this.lastRailRect.height
+    const contentHeight = this.lastScroll?.height ?? 0
+    const viewportHeight = this.lastScroll?.viewport ?? 0
+    this.drag = {
+      grabOffset: trackGrabOffset({ row: hit.row, height, contentHeight, viewportHeight }),
+      moved: true,
+      active: true,
+    }
     this.host.setSticky(false)
-    this.host.scrollTo(contentY)
+    this.host.scrollTo(rowToContentY({ height, contentHeight, row: hit.row }))
     this.settleSticky()
     this.scheduleSync()
   }
 
   private onDrag(row: number): void {
-    if (!this.drag?.active || !this.host || !this.lastRailRect || !this.lastScroll) return
+    const drag = this.drag
+    if (!drag?.active || !this.host || !this.lastRailRect) return
+    drag.moved = true
+    if (!this.lastScroll) return
     const newTop = dragThumbTop({
       row,
-      grabOffset: this.drag.grabOffset,
+      grabOffset: drag.grabOffset,
       height: this.lastRailRect.height,
       thumbHeight: this.thumb.height,
     })
@@ -668,16 +717,56 @@ export class RailController {
     })
     this.host.setSticky(false)
     this.host.scrollTo(top)
+    this.overlay.setInteraction(this.interaction(this.lastRailRect))
     this.scheduleSync()
   }
 
   private onRelease(): void {
-    if (!this.drag?.active) return
-    this.drag.active = false
+    const drag = this.drag
     this.drag = undefined
+    this.pressedControl = undefined
+    this.overlay.setInteraction(this.interaction(this.lastRailRect))
+    if (!drag?.active) return
+    if (!drag.moved && drag.pendingMarker) {
+      // Plain click on a marker drawn under the thumb.
+      void this.jumpToMarker(drag.pendingMarker)
+      return
+    }
     if (!this.host) return
     this.settleSticky()
     this.scheduleSync()
+  }
+
+  private onHover(row: number | undefined): void {
+    this.hoverRow = row
+    // Pointer state only changes the paint. Repaint through the overlay instead
+    // of syncing, which would re-run the locator, calibration and message scan.
+    this.overlay.setInteraction(this.interaction(this.lastRailRect))
+  }
+
+  private interaction(railRect: RailRect | undefined): RailInteraction {
+    if (!railRect) return {}
+    const control = (row: number | undefined): RailControl | undefined => {
+      if (row === undefined || row < 0 || row >= railRect.height) return undefined
+      return controlAtRail({
+        row,
+        height: railRect.height,
+        ticks: this.ticks,
+        thumb: this.thumb,
+        showThumb: this.thumbShown(),
+      })
+    }
+    const hover = control(this.hoverRow)
+    const pressed = this.pressedControl
+    return {
+      ...(hover === undefined ? {} : { hover }),
+      ...(pressed === undefined ? {} : { pressed }),
+    }
+  }
+
+  private resetPointer(): void {
+    this.hoverRow = undefined
+    this.pressedControl = undefined
   }
 
   private onScroll(delta: number): void {
@@ -761,15 +850,36 @@ export class RailController {
     return currentMarkerIndex({ markers: this.markers, scrollTop: this.host.scroll().top })
   }
 
-  private theme(): RailView["theme"] {
+  /**
+   * The thumb is meaningful only when the content is taller than the viewport.
+   * On a session that fits, a full-height bar would cover every marker without
+   * being able to move, so the rail shows the markers alone.
+   */
+  private thumbShown(): boolean {
+    if (!this.config.showThumb) return false
+    const scroll = this.lastScroll
+    if (!scroll) return false
+    return scroll.height > scroll.viewport
+  }
+
+  private theme(): RailTheme {
     const theme = this.context.theme
+    const background = theme.background.base
+    const scrollbar = theme.scrollbar.base
+    const action = theme.text.action.primary.base
+    const glow = theme.text.action.primary.hovered ?? action
     return {
-      background: theme.background.base,
+      background,
       textBase: theme.text.base,
       textMuted: theme.text.muted,
       textFaint: theme.text.faint,
-      actionPrimary: theme.text.action.primary.base,
-      scrollbar: theme.scrollbar.base,
+      actionPrimary: action,
+      scrollbar,
+      glow,
+      // A faint halo of the accent colour so a one-cell rail still reads as lit.
+      glowBackground: mixColor(background, glow, 0.28),
+      shadow: shadeColor(background, 0.65),
+      pressed: mixColor(scrollbar, background, 0.35),
     }
   }
 

@@ -19,6 +19,10 @@ function theme(): RailView["theme"] {
     textFaint: RGBA.fromInts(100, 100, 100, 255),
     actionPrimary: accent,
     scrollbar: RGBA.fromInts(200, 200, 200, 255),
+    glow: RGBA.fromInts(0, 255, 255, 255),
+    glowBackground: RGBA.fromInts(0, 64, 64, 255),
+    shadow: RGBA.fromInts(20, 20, 20, 255),
+    pressed: RGBA.fromInts(120, 120, 120, 255),
   }
 }
 
@@ -83,6 +87,7 @@ async function setup(): Promise<{ t: TestRendererSetup; scroll: ScrollBoxRendera
     onDrag: () => {},
     onRelease: () => {},
     onScroll: () => {},
+    onHover: () => {},
   }
   return { t, scroll, handlers, rows: [] as number[] }
 }
@@ -131,6 +136,7 @@ describe("rail overlay", () => {
       onDrag: (row) => drags.push(row),
       onRelease: () => releases.push(1),
       onScroll: () => {},
+      onHover: () => {},
     })
     overlay.mount()
     overlay.update(view(), { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }, true)
@@ -180,6 +186,7 @@ describe("rail overlay", () => {
       onDrag: () => {},
       onRelease: () => {},
       onScroll: () => {},
+      onHover: () => {},
     })
     overlay.mount()
     overlay.update(view(), { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }, true)
@@ -188,6 +195,85 @@ describe("rail overlay", () => {
     await t.renderOnce()
     await t.mockMouse.click(29, 2)
     expect(pressed).toBe(0)
+    overlay.destroy()
+  })
+
+  test("tracks hover in and out of the rail", async () => {
+    const { t, scroll } = await setup()
+    const rect = new TranscriptHost(scroll).rect()!
+    const geometry = resolveRailRect(rect, "gutter", 1)
+    const hovered: Array<number | undefined> = []
+    const overlay = new RailOverlay(t.renderer, core as never, {
+      onPress: () => {},
+      onDrag: () => {},
+      onRelease: () => {},
+      onScroll: () => {},
+      onHover: (row) => hovered.push(row),
+    })
+    overlay.mount()
+    overlay.update(view(), { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }, true)
+    await t.renderOnce()
+
+    await t.mockMouse.moveTo(29, 3)
+    await t.renderOnce()
+    expect(hovered).toContain(3)
+
+    await t.mockMouse.moveTo(5, 3)
+    await t.renderOnce()
+    expect(hovered[hovered.length - 1]).toBeUndefined()
+    overlay.destroy()
+  })
+
+  test("a track press keeps the button for a drag", async () => {
+    const { t, scroll } = await setup()
+    const rect = new TranscriptHost(scroll).rect()!
+    const geometry = resolveRailRect(rect, "gutter", 1)
+    const presses: number[] = []
+    const drags: number[] = []
+    const overlay = new RailOverlay(t.renderer, core as never, {
+      onPress: (row) => presses.push(row),
+      onDrag: (row) => drags.push(row),
+      onRelease: () => {},
+      onScroll: () => {},
+      onHover: () => {},
+    })
+    overlay.mount()
+    // A short thumb leaves rows 2..7 as track.
+    overlay.update(
+      { ...view(), thumb: { top: 0, height: 2 } },
+      { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height },
+      true,
+    )
+    await t.renderOnce()
+
+    await t.mockMouse.pressDown(29, 5)
+    await t.mockMouse.emitMouseEvent("drag", 29, 7)
+    await t.mockMouse.release(29, 7)
+    await t.renderOnce()
+
+    expect(presses).toEqual([5])
+    expect(drags).toEqual([7])
+    overlay.destroy()
+  })
+
+  test("setInteraction repaints without a full update", async () => {
+    const { t, scroll, handlers } = await setup()
+    const rect = new TranscriptHost(scroll).rect()!
+    const geometry = resolveRailRect(rect, "gutter", 1)
+    const overlay = new RailOverlay(t.renderer, core as never, handlers)
+    overlay.mount()
+    overlay.update(view(), { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }, true)
+    await t.renderOnce()
+
+    const column = () => t.captureCharFrame().split("\n").map((line) => line[geometry.x] ?? "?")
+    // The fixture's thumb is rows 0..1; markers sit at rows 2 and 5.
+    expect(column()[0]).toBe("█")
+
+    overlay.setInteraction({ hover: { kind: "thumb" } })
+    await t.renderOnce()
+    // The hover repaint changes the colour, not the glyph or layout.
+    expect(column()[0]).toBe("█")
+    expect(column()[2]).toBe("▎")
     overlay.destroy()
   })
 })

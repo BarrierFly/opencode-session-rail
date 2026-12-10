@@ -1,6 +1,19 @@
 import type { Marker, RailTick, ThumbGeometry } from "../types.js"
 
 /**
+ * Keep a thumb inside the rail. Rendering, hit testing and dragging must all use
+ * the same geometry, otherwise a stale or over-tall thumb can be painted on one
+ * row and grabbed on another.
+ */
+export function clampThumb(thumb: ThumbGeometry, height: number): ThumbGeometry {
+  const railHeight = Math.max(0, Math.floor(height))
+  if (railHeight === 0) return { top: 0, height: 0 }
+  const thumbHeight = Math.max(1, Math.min(railHeight, Math.floor(thumb.height)))
+  const top = Math.max(0, Math.min(railHeight - thumbHeight, Math.floor(thumb.top)))
+  return { top, height: thumbHeight }
+}
+
+/**
  * Map content-space y values to rail rows.
  *
  * A rail is a vertical minimap: content row 0 -> rail row 0, the last content
@@ -59,6 +72,28 @@ export function rowToContentY(input: {
   const last = Math.max(1, input.height - 1)
   const clamped = Math.min(last, Math.max(0, input.row))
   return Math.round((clamped / last) * input.contentHeight)
+}
+
+/**
+ * The grab offset that lets a track press continue as a drag without the thumb
+ * jumping a second time. The press scrolls to the row's proportional content
+ * position; this computes where the thumb then sits and how far inside it the
+ * pointer is.
+ */
+export function trackGrabOffset(input: {
+  readonly row: number
+  readonly height: number
+  readonly contentHeight: number
+  readonly viewportHeight: number
+}): number {
+  const thumb = projectThumb({
+    height: input.height,
+    contentHeight: input.contentHeight,
+    viewportHeight: input.viewportHeight,
+    scrollTop: rowToContentY(input),
+  })
+  const row = Math.min(Math.max(0, Math.floor(input.row)), Math.max(0, Math.floor(input.height) - 1))
+  return Math.min(thumb.height - 1, Math.max(0, row - thumb.top))
 }
 
 /**

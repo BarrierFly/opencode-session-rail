@@ -116,8 +116,10 @@ All commands are enabled only on the session screen and appear in the command pa
 ## Interaction details
 
 - **Click a marker**: scrolls the target message into view. Distant rows are found with a bounded binary search over `scrollTop` (up to 48 frames); rows that the host has not mounted are reported as an approximate jump instead of failing silently.
-- **Click empty track**: scrolls proportionally, without snapping to a message.
-- **Drag the thumb**: continuous scrolling; the rail stops claiming sticky-bottom during the gesture. A prompt marker takes priority where the marker and thumb overlap, so grab the thumb on another row if a marker is in the way.
+- **Click empty track**: scrolls proportionally, without snapping to a message. The press is not ended by the click, so you can keep the button down and drag on from there to scrub.
+- **Drag the thumb**: continuous scrolling; the rail stops claiming sticky-bottom during the gesture. The thumb is drawn as one complete bar and owns every row it covers, so it can be grabbed anywhere along its length; a marker on the same row still jumps on a plain click and only gives way to a drag when the pointer actually moves. When the content fits the viewport the thumb is hidden, because a full-height bar would cover every marker without being able to move.
+- **Hover**: the control under the pointer gets a lit edge and a faint halo on the rows just outside it. Moving the pointer repaints the rail directly and does not re-run the controller sync.
+- **Press**: the pressed control darkens and casts a drop shadow on the row next to it until the button is released.
 - **Mouse wheel over the rail**: forwarded to the transcript. This is required because the rail covers the gutter and OpenTUI sends wheel events to the hit node only.
 - **Keyboard/scrollpad scrolling**: the rail follows `verticalScrollBar` changes and a 2 Hz fallback tick.
 
@@ -125,7 +127,7 @@ Markers are calibrated from mounted rows (`contentY = scrollTop + row.screenY - 
 
 ## Verification notes
 
-The repository tests include a headless OpenTUI 0.8.4 renderer that verifies painting over the native scrollbar column, screen-coordinate mouse handling, thumb dragging, wheel forwarding, and a fake-context integration test that loads the plugin and runs its commands.
+The repository tests include a headless OpenTUI 0.8.4 renderer that verifies painting over the native scrollbar column, screen-coordinate mouse handling, thumb dragging, wheel forwarding, hover/press painting, a track press that continues as a drag, and a fake-context integration test that loads the plugin and runs its commands.
 
 Not verified on a live OpenCode TUI in this environment:
 

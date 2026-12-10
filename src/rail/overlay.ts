@@ -7,6 +7,7 @@ import type {
   Renderable,
   TextAttributes,
 } from "@opentui/core"
+import type { RailControl, RailInteraction } from "../types.js"
 import type { RailView } from "./render.js"
 import { drawRail } from "./render.js"
 
@@ -20,6 +21,8 @@ export interface OverlayHandlers {
   readonly onDrag: (row: number, event: MouseEvent) => void
   readonly onRelease: (event: MouseEvent) => void
   readonly onScroll: (delta: number, event: MouseEvent) => void
+  /** `row` is undefined when the pointer leaves the rail. */
+  readonly onHover: (row: number | undefined, event?: MouseEvent) => void
 }
 
 export interface OverlayGeometry {
@@ -50,6 +53,8 @@ export class RailOverlay {
   private lastRenderAt = 0
   private paintFailures = 0
   private pressed = false
+  private hoverRow: number | undefined
+  private teardown = false
 
   constructor(renderer: CliRenderer, core: RailCore, handlers: OverlayHandlers) {
     this.renderer = renderer
@@ -99,6 +104,9 @@ export class RailOverlay {
         this.pressed = true
         this.dispatch(this.handlers.onPress, event)
       }
+      node.onMouseMove = (event) => this.hover(event)
+      node.onMouseOver = (event) => this.hover(event)
+      node.onMouseOut = (event) => this.leave(event)
       node.onMouseDrag = (event) => this.dispatch(this.handlers.onDrag, event)
       node.onMouseUp = (event) => this.release(event)
       node.onMouseDragEnd = (event) => this.release(event)
@@ -152,6 +160,7 @@ export class RailOverlay {
 
   hide(): void {
     this.pressed = false
+    this.clearHover()
     try {
       if (this.node && !this.node.isDestroyed) {
         this.node.visible = false
@@ -168,6 +177,19 @@ export class RailOverlay {
     } catch {
       // Ignore a destroyed node.
     }
+  }
+
+  /**
+   * Update only the hover/press state and repaint. Pointer movement must not
+   * re-run the controller sync (locator, calibration, message scan); it changes
+   * nothing but the paint.
+   */
+  setInteraction(interaction: RailInteraction): void {
+    const view = this.view
+    if (!view) return
+    if (sameInteraction(view.interaction, interaction)) return
+    this.view = { ...view, interaction }
+    this.requestRender()
   }
 
   stats(): OverlayStats {
@@ -187,6 +209,8 @@ export class RailOverlay {
   destroy(): void {
     const node = this.node
     this.pressed = false
+    this.teardown = true
+    this.clearHover()
     this.node = undefined
     this.view = undefined
     this.geometry = undefined
@@ -214,6 +238,28 @@ export class RailOverlay {
     if (!node || node.isDestroyed || !node.visible) return
     const row = Math.floor(event.y - node.screenY)
     handler(row, event)
+  }
+
+  private hover(event: MouseEvent): void {
+    const node = this.node
+    if (!node || node.isDestroyed || !node.visible) return
+    const row = Math.floor(event.y - node.screenY)
+    if (row === this.hoverRow) return
+    this.hoverRow = row
+    this.handlers.onHover(row, event)
+  }
+
+  private leave(event?: MouseEvent): void {
+    if (this.hoverRow === undefined) return
+    this.hoverRow = undefined
+    this.handlers.onHover(undefined, event)
+  }
+
+  private clearHover(): void {
+    if (this.hoverRow === undefined) return
+    this.hoverRow = undefined
+    // During teardown the controller is being disposed too; do not call back.
+    if (!this.teardown) this.handlers.onHover(undefined)
   }
 
   private release(event: MouseEvent): void {
@@ -249,6 +295,18 @@ function sameGeometry(left: OverlayGeometry, right: OverlayGeometry): boolean {
   return (
     left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height
   )
+}
+
+function sameControl(left: RailControl | undefined, right: RailControl | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  if (left.kind !== right.kind) return false
+  if (left.kind === "thumb" || right.kind === "thumb") return left.kind === right.kind
+  return left.id === right.id
+}
+
+function sameInteraction(left: RailInteraction | undefined, right: RailInteraction): boolean {
+  if (left === undefined) return right.hover === undefined && right.pressed === undefined
+  return sameControl(left.hover, right.hover) && sameControl(left.pressed, right.pressed)
 }
 
 function sameColor(left: unknown, right: unknown): boolean {
