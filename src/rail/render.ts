@@ -13,8 +13,6 @@ export interface RailTheme {
   readonly scrollbar: RGBA
   /** Foreground of a hovered marker. */
   readonly glow: RGBA
-  /** Fill of a hovered marker's own cell, so thin bar glyphs still read as lit. */
-  readonly glowCell: RGBA
   /** Foreground of the whole thumb while hovered. */
   readonly thumbGlow: RGBA
   /** Foreground of a pressed control. */
@@ -95,19 +93,17 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const isHovered = !isPressed && sameControl(hover, control)
     const glyph = current ? view.glyphs.markerCurrent : view.glyphs.marker
     let color = current ? theme.actionPrimary : theme.markerMuted
-    let background = theme.background
     let attributes = current ? view.bold : 0
     if (isPressed) {
       color = theme.pressed
     } else if (isHovered) {
-      // A thin bar glyph (the current marker is "▎") barely changes when only its
-      // foreground shifts, so a hovered marker also fills its own cell. The fill
-      // stays inside the marker row.
+      // Only the marker's own glyph changes colour; nothing is filled or painted
+      // outside its cell. The glow is pushed away from the rail background so the
+      // thin bar glyph of the current marker is still visibly lit.
       color = theme.glow
-      background = theme.glowCell
       attributes = view.bold
     }
-    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, background, attributes)
+    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, theme.background, attributes)
   }
 
   if (thumb) {

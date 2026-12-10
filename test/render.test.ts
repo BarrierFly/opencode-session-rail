@@ -27,7 +27,6 @@ const markerMuted = RGBA.fromInts(110, 110, 110, 255)
 const accent = RGBA.fromInts(0, 255, 0, 255)
 const scrollbar = RGBA.fromInts(200, 200, 200, 255)
 const glow = RGBA.fromInts(0, 255, 255, 255)
-const glowCell = RGBA.fromInts(0, 60, 60, 255)
 const thumbGlow = RGBA.fromInts(140, 255, 255, 255)
 const pressed = RGBA.fromInts(120, 120, 120, 255)
 
@@ -41,7 +40,6 @@ function theme(): RailTheme {
     actionPrimary: accent,
     scrollbar,
     glow,
-    glowCell,
     thumbGlow,
     pressed,
   }
@@ -107,23 +105,23 @@ describe("rail rendering", () => {
     expect(cell(cells, 4).char).toBe(" ")
   })
 
-  test("hovering a marker fills its own cell so a thin bar glyph reads as lit", () => {
+  test("hovering a marker lights only its own glyph, with no filled cell", () => {
     const cells = paint(view({ interaction: { hover: { kind: "marker", id: "b" } } }))
     expect(cell(cells, 6).fg).toEqual(glow)
-    expect(cell(cells, 6).bg).toEqual(glowCell)
     expect(cell(cells, 6).char).toBe("•")
-    // The neighbours keep the plain rail background, so the glow stays inside
-    // the control's own cell.
+    // The cell keeps the rail background: nothing is filled or painted outside
+    // the marker's own glyph.
+    expect(cell(cells, 6).bg).toEqual(background)
     expect(cell(cells, 5).bg).toEqual(background)
     expect(cell(cells, 7).bg).toEqual(background)
   })
 
-  test("the current marker is a thin bar and still glows visibly", () => {
+  test("the current marker is a thin bar and still changes colour on hover", () => {
     const cells = paint(view({ interaction: { hover: { kind: "marker", id: "a" } } }))
     // Row 0 is the current marker, drawn with the thin "▎" glyph.
     expect(cell(cells, 0).char).toBe("▎")
     expect(cell(cells, 0).fg).toEqual(glow)
-    expect(cell(cells, 0).bg).toEqual(glowCell)
+    expect(cell(cells, 0).bg).toEqual(background)
   })
 
   test("resting markers use the dim marker colour so the glow stands out", () => {

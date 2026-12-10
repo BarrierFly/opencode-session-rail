@@ -21,7 +21,6 @@ function theme(): RailView["theme"] {
     actionPrimary: accent,
     scrollbar: RGBA.fromInts(200, 200, 200, 255),
     glow: RGBA.fromInts(0, 255, 255, 255),
-    glowCell: RGBA.fromInts(0, 60, 60, 255),
     thumbGlow: RGBA.fromInts(140, 255, 255, 255),
     pressed: RGBA.fromInts(120, 120, 120, 255),
   }

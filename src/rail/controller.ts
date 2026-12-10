@@ -867,21 +867,22 @@ export class RailController {
     const background = theme.background.base
     const scrollbar = theme.scrollbar.base
     const action = theme.text.action.primary.base
-    const glow = theme.text.action.primary.hovered ?? action
+    // The current marker rests in the accent colour, so a glow equal to the
+    // accent would be invisible on it. Prefer the theme's own hovered accent and
+    // otherwise derive one that is clearly apart from both the accent and the
+    // dim resting marker colour.
+    const glow = theme.text.action.primary.hovered ?? mixColor(action, theme.text.base, 0.45)
     return {
       background,
       textBase: theme.text.base,
       textMuted: theme.text.muted,
-      // Markers sit one step below the muted text so a hovered marker's accent
-      // glow is clearly brighter than its resting state.
+      // Markers sit one step below the muted text so a hovered marker's glow is
+      // clearly brighter than its resting state.
       markerMuted: mixColor(theme.text.muted, background, 0.35),
       textFaint: theme.text.faint,
       actionPrimary: action,
       scrollbar,
       glow,
-      // A hovered marker fills its own cell, because a thin bar glyph ("▎")
-      // barely changes when only its foreground brightens.
-      glowCell: mixColor(background, glow, 0.3),
       // The thumb is a wide solid glyph, so its whole bar can take the accent.
       thumbGlow: mixColor(scrollbar, glow, 0.55),
       pressed: mixColor(scrollbar, background, 0.35),
