@@ -1,0 +1,261 @@
+import type {
+  BoxOptions,
+  BoxRenderable,
+  CliRenderer,
+  MouseEvent,
+  OptimizedBuffer,
+  Renderable,
+  TextAttributes,
+} from "@opentui/core"
+import type { RailView } from "./render.js"
+import { drawRail } from "./render.js"
+
+export interface RailCore {
+  readonly BoxRenderable: new (context: CliRenderer, options: BoxOptions) => BoxRenderable
+  readonly TextAttributes: typeof TextAttributes
+}
+
+export interface OverlayHandlers {
+  readonly onPress: (row: number, event: MouseEvent) => void
+  readonly onDrag: (row: number, event: MouseEvent) => void
+  readonly onRelease: (event: MouseEvent) => void
+  readonly onScroll: (delta: number, event: MouseEvent) => void
+}
+
+export interface OverlayGeometry {
+  readonly x: number
+  readonly y: number
+  readonly width: number
+  readonly height: number
+}
+
+export interface OverlayStats {
+  readonly renderCalls: number
+  readonly lastRenderAt: number
+  readonly mounted: boolean
+  readonly visible: boolean
+  readonly paintFailures: number
+}
+
+const NODE_ID = "plugin.session-rail.overlay"
+
+export class RailOverlay {
+  private readonly renderer: CliRenderer
+  private readonly core: RailCore
+  private readonly handlers: OverlayHandlers
+  private node: BoxRenderable | undefined
+  private view: RailView | undefined
+  private geometry: OverlayGeometry | undefined
+  private dirty = true
+  private renderCalls = 0
+  private lastRenderAt = 0
+  private paintFailures = 0
+  private pressed = false
+
+  constructor(renderer: CliRenderer, core: RailCore, handlers: OverlayHandlers) {
+    this.renderer = renderer
+    this.core = core
+    this.handlers = handlers
+  }
+
+  mount(): boolean {
+    const existing = this.node
+    if (existing && !existing.isDestroyed) {
+      if (this.isAttached(existing)) return true
+      if (!existing.parent) {
+        try {
+          this.renderer.root.add(existing)
+          this.dirty = true
+          return true
+        } catch {
+          // Fall through and rebuild the node.
+        }
+      }
+      try {
+        existing.destroy()
+      } catch {
+        // Ignore.
+      }
+      this.node = undefined
+    }
+    try {
+      const Box = this.core.BoxRenderable
+      const node = new Box(this.renderer, {
+        id: NODE_ID,
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        zIndex: 1,
+        focusable: false,
+        buffered: true,
+        shouldFill: true,
+        visible: false,
+        backgroundColor: "#000000",
+      })
+      node.selectable = false
+      node.renderAfter = (buffer) => this.paint(buffer)
+      node.onMouseDown = (event) => {
+        this.pressed = true
+        this.dispatch(this.handlers.onPress, event)
+      }
+      node.onMouseDrag = (event) => this.dispatch(this.handlers.onDrag, event)
+      node.onMouseUp = (event) => this.release(event)
+      node.onMouseDragEnd = (event) => this.release(event)
+      node.onMouseScroll = (event) => this.handlers.onScroll(event.scroll?.delta ?? 0, event)
+      this.renderer.root.add(node)
+      this.node = node
+      this.dirty = true
+      return true
+    } catch {
+      this.node = undefined
+      return false
+    }
+  }
+
+  update(view: RailView, geometry: OverlayGeometry, active: boolean): void {
+    this.view = view
+    const node = this.node
+    if (!node || node.isDestroyed) return
+
+    if (!this.geometry || !sameGeometry(this.geometry, geometry)) {
+      this.geometry = geometry
+      try {
+        node.left = geometry.x
+        node.top = geometry.y
+        node.width = geometry.width
+        node.height = geometry.height
+      } catch {
+        return
+      }
+    }
+
+    const visible = active && geometry.width > 0 && geometry.height > 0
+    try {
+      if (node.visible !== visible) node.visible = visible
+      const background = view.theme.background
+      if (!sameColor(node.backgroundColor, background)) node.backgroundColor = background
+    } catch {
+      return
+    }
+
+    // The view carries scroll-dependent state (thumb, current marker, marker
+    // rows) that is not part of the geometry. A new view always needs a paint.
+    this.dirty = true
+    this.requestRender()
+  }
+
+  hide(): void {
+    this.pressed = false
+    try {
+      if (this.node && !this.node.isDestroyed) {
+        this.node.visible = false
+        this.node.requestRender()
+      }
+    } catch {
+      // Ignore a destroyed node.
+    }
+  }
+
+  requestRender(): void {
+    try {
+      this.node?.requestRender()
+    } catch {
+      // Ignore a destroyed node.
+    }
+  }
+
+  stats(): OverlayStats {
+    return {
+      renderCalls: this.renderCalls,
+      lastRenderAt: this.lastRenderAt,
+      mounted: Boolean(this.node && !this.node.isDestroyed),
+      visible: Boolean(this.node && !this.node.isDestroyed && this.node.visible),
+      paintFailures: this.paintFailures,
+    }
+  }
+
+  nodeID(): string {
+    return NODE_ID
+  }
+
+  destroy(): void {
+    const node = this.node
+    this.pressed = false
+    this.node = undefined
+    this.view = undefined
+    this.geometry = undefined
+    if (!node) return
+    try {
+      node.destroy()
+    } catch {
+      // A node destroyed by the host is already gone.
+    }
+  }
+
+  private isAttached(node: Renderable): boolean {
+    let cursor: Renderable | null = node
+    let depth = 0
+    while (cursor && depth < 64) {
+      if (cursor === this.renderer.root) return true
+      cursor = cursor.parent
+      depth++
+    }
+    return false
+  }
+
+  private dispatch(handler: (row: number, event: MouseEvent) => void, event: MouseEvent): void {
+    const node = this.node
+    if (!node || node.isDestroyed || !node.visible) return
+    const row = Math.floor(event.y - node.screenY)
+    handler(row, event)
+  }
+
+  private release(event: MouseEvent): void {
+    if (!this.pressed) return
+    this.pressed = false
+    this.handlers.onRelease(event)
+  }
+
+  private paint(buffer: OptimizedBuffer): void {
+    const node = this.node
+    const view = this.view
+    if (!node || !view || !this.dirty) return
+    const frameBuffer = (node as unknown as { frameBuffer?: unknown }).frameBuffer
+    const local = frameBuffer !== undefined && frameBuffer === buffer
+    const offsetX = local ? 0 : Math.trunc(node.screenX)
+    const offsetY = local ? 0 : Math.trunc(node.screenY)
+
+    try {
+      drawRail(buffer, { ...view, bold: this.core.TextAttributes.BOLD }, offsetX, offsetY)
+      this.renderCalls++
+      this.lastRenderAt = Date.now()
+      this.paintFailures = 0
+      this.dirty = false
+    } catch {
+      // A single failed paint must not affect the host. Three in a row hides the
+      // rail so a broken theme/token cannot keep throwing every frame.
+      this.paintFailures++
+      this.dirty = true
+      if (this.paintFailures >= 3) this.hide()
+    }
+  }
+}
+
+function sameGeometry(left: OverlayGeometry, right: OverlayGeometry): boolean {
+  return (
+    left.x === right.x && left.y === right.y && left.width === right.width && left.height === right.height
+  )
+}
+
+function sameColor(left: unknown, right: unknown): boolean {
+  if (left === right) return true
+  if (!left || !right || typeof left !== "object" || typeof right !== "object") return false
+  const a = left as { toInts?: () => number[] }
+  const b = right as { toInts?: () => number[] }
+  if (typeof a.toInts !== "function" || typeof b.toInts !== "function") return false
+  const leftInts = a.toInts()
+  const rightInts = b.toInts()
+  return leftInts.every((value, index) => value === rightInts[index])
+}
