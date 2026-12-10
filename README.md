@@ -169,6 +169,8 @@ keymap conflicts: none
 - Finds the transcript `ScrollBoxRenderable` by scoring candidates (sticky bottom, transcript row ids, navigation slack), not by taking the first scrollbox.
 - Adds one absolute, buffered `BoxRenderable` under `renderer.root` at zIndex 1, so it is above the transcript and below completion/input/toast/dialog layers.
 - Paints every cell of the rail in `renderAfter`; the node is buffered so coordinates are local, with a full-frame fallback.
+
+  Every frame the node paints rewrites the whole column. `BoxRenderable.renderSelf` clears the node's frame buffer to its background before `renderAfter`, so a paint that skipped cells would blank the rail for that frame (visible as flicker, because OpenTUI repaints for its own reasons — cursor blink, animations, host layout — between controller syncs).
 - Never inserts JSX between messages, never replaces host components, and only writes host state when `autoEnableScrollbar` explicitly forwards the host's own scrollbar command.
 
 ## Development

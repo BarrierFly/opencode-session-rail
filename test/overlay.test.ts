@@ -146,6 +146,30 @@ describe("rail overlay", () => {
     overlay.destroy()
   })
 
+  test("keeps every rail cell painted across frames without an update", async () => {
+    const { t, scroll, handlers } = await setup()
+    const rect = new TranscriptHost(scroll).rect()!
+    const geometry = resolveRailRect(rect, "gutter", 1)
+    const overlay = new RailOverlay(t.renderer, core as never, handlers)
+    overlay.mount()
+    overlay.update(view(), { x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }, true)
+    await t.renderOnce()
+
+    const column = () => t.captureCharFrame().split("\n").map((line) => line[geometry.x] ?? "?")
+    const expected = ["█", "█", "▎", " ", " ", "•", " ", " "]
+    expect(column().slice(0, 8)).toEqual(expected)
+
+    // OpenTUI repaints frames on its own (cursor blink, animations, host
+    // layout). The rail must survive those frames even when the controller has
+    // not synced, otherwise it blinks at the host's frame rate.
+    for (let frame = 0; frame < 3; frame++) {
+      await t.renderOnce()
+      expect(column().slice(0, 8)).toEqual(expected)
+    }
+
+    overlay.destroy()
+  })
+
   test("a hidden overlay ignores input", async () => {
     const { t, scroll } = await setup()
     const rect = new TranscriptHost(scroll).rect()!

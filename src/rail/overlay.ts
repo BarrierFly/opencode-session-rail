@@ -46,7 +46,6 @@ export class RailOverlay {
   private node: BoxRenderable | undefined
   private view: RailView | undefined
   private geometry: OverlayGeometry | undefined
-  private dirty = true
   private renderCalls = 0
   private lastRenderAt = 0
   private paintFailures = 0
@@ -65,7 +64,7 @@ export class RailOverlay {
       if (!existing.parent) {
         try {
           this.renderer.root.add(existing)
-          this.dirty = true
+          this.requestRender()
           return true
         } catch {
           // Fall through and rebuild the node.
@@ -106,7 +105,7 @@ export class RailOverlay {
       node.onMouseScroll = (event) => this.handlers.onScroll(event.scroll?.delta ?? 0, event)
       this.renderer.root.add(node)
       this.node = node
-      this.dirty = true
+      this.requestRender()
       return true
     } catch {
       this.node = undefined
@@ -141,8 +140,13 @@ export class RailOverlay {
     }
 
     // The view carries scroll-dependent state (thumb, current marker, marker
-    // rows) that is not part of the geometry. A new view always needs a paint.
-    this.dirty = true
+    // rows) that is not part of the geometry, so a new view always needs a
+    // repaint. The repaint itself must not be gated on our own dirty flag:
+    // BoxRenderable.renderSelf clears the node's frame buffer to its background
+    // before renderAfter runs, so a paint that skips writing cells leaves the
+    // rail blank for that frame. OpenTUI repaints frames for its own reasons
+    // (cursor blink, animations, host layout), which made a dirty-gated paint
+    // blink at the host's frame rate.
     this.requestRender()
   }
 
@@ -221,7 +225,7 @@ export class RailOverlay {
   private paint(buffer: OptimizedBuffer): void {
     const node = this.node
     const view = this.view
-    if (!node || !view || !this.dirty) return
+    if (!node || !view) return
     const frameBuffer = (node as unknown as { frameBuffer?: unknown }).frameBuffer
     const local = frameBuffer !== undefined && frameBuffer === buffer
     const offsetX = local ? 0 : Math.trunc(node.screenX)
@@ -232,12 +236,10 @@ export class RailOverlay {
       this.renderCalls++
       this.lastRenderAt = Date.now()
       this.paintFailures = 0
-      this.dirty = false
     } catch {
       // A single failed paint must not affect the host. Three in a row hides the
       // rail so a broken theme/token cannot keep throwing every frame.
       this.paintFailures++
-      this.dirty = true
       if (this.paintFailures >= 3) this.hide()
     }
   }

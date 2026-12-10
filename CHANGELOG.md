@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 — 2026-12-10
+
+Fix the rail blinking.
+
+- The rail stopped repainting whenever the controller had not synced, even though OpenTUI still asked it to paint. `BoxRenderable.renderSelf` clears a buffered node's frame buffer to its background before `renderAfter`, so a skipped paint blanked the whole column for that frame; the result was a rail that flickered at the host's frame rate. The paint is no longer gated on the overlay's own dirty flag, and every frame the node paints rewrites every cell.
+- Regression test: an idle render frame (no `update`) keeps all rail cells.
+
 ## 0.1.0 — 2026-12-10
 
 Initial implementation of the rail described in `io/plans/opencode-session-rail/PLAN.md`.

@@ -166,7 +166,7 @@ keymap conflicts: none
 
 - 按评分寻找转录区 `ScrollBoxRenderable`（sticky bottom、转录行 id、navigation slack），不取第一个 scrollbox。
 - 在 `renderer.root` 下挂一个 absolute、buffered 的 `BoxRenderable`，zIndex 1：盖住转录区，但低于补全/输入区/toast/对话框。
-- 每帧在 `renderAfter` 里写满整列；buffered 节点使用局部坐标，并保留整帧坐标兜底。
+- 每帧在 `renderAfter` 里写满整列；buffered 节点使用局部坐标，并保留整帧坐标兜底。`BoxRenderable.renderSelf` 会在 `renderAfter` 之前把节点自己的帧缓冲清成背景色，所以任何一帧少写单元格都会让整列空白一帧；宿主自身也会因为光标闪烁、动画、布局变化等原因重绘，若只在状态变化时重绘就会闪。
 - 不向消息之间插 JSX，不替换宿主组件；只有 `autoEnableScrollbar` 会显式转发宿主自己的滚动条命令。
 
 ## 开发

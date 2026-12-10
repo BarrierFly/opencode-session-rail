@@ -24,9 +24,10 @@ export interface RailView {
 }
 
 /**
- * Paint the whole rail. Every cell is written on every changed frame: the node
- * is buffered, and leaving a cell untouched would keep a stale glyph after the
- * thumb or a marker moves.
+ * Paint the whole rail. Every cell is written on every frame the node paints:
+ * OpenTUI clears a buffered node's frame buffer before composing it, so leaving
+ * a cell untouched would keep a stale glyph after the thumb or a marker moves —
+ * and skipping the write entirely would blank the rail for that frame.
  */
 export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, offsetY = 0): void {
   const { width, height, theme } = view
