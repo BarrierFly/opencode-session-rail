@@ -11,8 +11,12 @@ export interface RailTheme {
   readonly textFaint: RGBA
   readonly actionPrimary: RGBA
   readonly scrollbar: RGBA
-  /** Foreground of a hovered control's edge. */
+  /** Foreground of a hovered marker. */
   readonly glow: RGBA
+  /** Fill of a hovered marker's own cell, so thin bar glyphs still read as lit. */
+  readonly glowCell: RGBA
+  /** Foreground of the whole thumb while hovered. */
+  readonly thumbGlow: RGBA
   /** Foreground of a pressed control. */
   readonly pressed: RGBA
 }
@@ -91,14 +95,19 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const isHovered = !isPressed && sameControl(hover, control)
     const glyph = current ? view.glyphs.markerCurrent : view.glyphs.marker
     let color = current ? theme.actionPrimary : theme.markerMuted
+    let background = theme.background
     let attributes = current ? view.bold : 0
     if (isPressed) {
       color = theme.pressed
     } else if (isHovered) {
+      // A thin bar glyph (the current marker is "▎") barely changes when only its
+      // foreground shifts, so a hovered marker also fills its own cell. The fill
+      // stays inside the marker row.
       color = theme.glow
+      background = theme.glowCell
       attributes = view.bold
     }
-    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, theme.background, attributes)
+    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, background, attributes)
   }
 
   if (thumb) {
@@ -107,17 +116,14 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const isHovered = !isPressed && sameControl(hover, control)
     const bottom = thumb.top + thumb.height
     for (let y = thumb.top; y < bottom; y++) {
-      // Hover lights the bar's two end cells; the body keeps the bar colour so a
-      // tall thumb does not become a solid block of accent.
-      const edge = thumb.height > 1 && (y === thumb.top || y === bottom - 1)
-      let color = theme.scrollbar
-      let attributes = 0
+      // Hover brightens the whole bar, not just its ends, so a short thumb reads
+      // as one lit control.
+      let color = isHovered ? theme.thumbGlow : theme.scrollbar
+      let attributes = isHovered ? view.bold : 0
       if (isPressed) {
         color = theme.pressed
-      } else if (isHovered && edge) {
-        color = theme.glow
-        attributes = view.bold
-      } else {
+        attributes = 0
+      } else if (!isHovered) {
         const marker = rowMarkers.get(y)
         if (marker) {
           color = marker.current ? theme.actionPrimary : theme.markerMuted

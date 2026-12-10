@@ -879,6 +879,11 @@ export class RailController {
       actionPrimary: action,
       scrollbar,
       glow,
+      // A hovered marker fills its own cell, because a thin bar glyph ("▎")
+      // barely changes when only its foreground brightens.
+      glowCell: mixColor(background, glow, 0.3),
+      // The thumb is a wide solid glyph, so its whole bar can take the accent.
+      thumbGlow: mixColor(scrollbar, glow, 0.55),
       pressed: mixColor(scrollbar, background, 0.35),
     }
   }

@@ -27,6 +27,8 @@ const markerMuted = RGBA.fromInts(110, 110, 110, 255)
 const accent = RGBA.fromInts(0, 255, 0, 255)
 const scrollbar = RGBA.fromInts(200, 200, 200, 255)
 const glow = RGBA.fromInts(0, 255, 255, 255)
+const glowCell = RGBA.fromInts(0, 60, 60, 255)
+const thumbGlow = RGBA.fromInts(140, 255, 255, 255)
 const pressed = RGBA.fromInts(120, 120, 120, 255)
 
 function theme(): RailTheme {
@@ -39,6 +41,8 @@ function theme(): RailTheme {
     actionPrimary: accent,
     scrollbar,
     glow,
+    glowCell,
+    thumbGlow,
     pressed,
   }
 }
@@ -91,10 +95,10 @@ describe("rail rendering", () => {
     expect(cells.has("0,8")).toBe(false)
   })
 
-  test("hovering the thumb lights only its own end cells", () => {
+  test("hovering the thumb brightens the whole bar", () => {
     const cells = paint(view({ interaction: { hover: { kind: "thumb" } } }))
-    expect(cell(cells, 2).fg).toEqual(glow)
-    expect(cell(cells, 3).fg).toEqual(glow)
+    expect(cell(cells, 2).fg).toEqual(thumbGlow)
+    expect(cell(cells, 3).fg).toEqual(thumbGlow)
     // The control keeps its own glyph and background; only the glyph changes.
     expect(cell(cells, 2).char).toBe("█")
     expect(cell(cells, 2).bg).toEqual(background)
@@ -103,15 +107,23 @@ describe("rail rendering", () => {
     expect(cell(cells, 4).char).toBe(" ")
   })
 
-  test("hovering a marker lights that row and nothing else", () => {
+  test("hovering a marker fills its own cell so a thin bar glyph reads as lit", () => {
     const cells = paint(view({ interaction: { hover: { kind: "marker", id: "b" } } }))
     expect(cell(cells, 6).fg).toEqual(glow)
+    expect(cell(cells, 6).bg).toEqual(glowCell)
     expect(cell(cells, 6).char).toBe("•")
-    expect(cell(cells, 6).bg).toEqual(background)
     // The neighbours keep the plain rail background, so the glow stays inside
     // the control's own cell.
     expect(cell(cells, 5).bg).toEqual(background)
     expect(cell(cells, 7).bg).toEqual(background)
+  })
+
+  test("the current marker is a thin bar and still glows visibly", () => {
+    const cells = paint(view({ interaction: { hover: { kind: "marker", id: "a" } } }))
+    // Row 0 is the current marker, drawn with the thin "▎" glyph.
+    expect(cell(cells, 0).char).toBe("▎")
+    expect(cell(cells, 0).fg).toEqual(glow)
+    expect(cell(cells, 0).bg).toEqual(glowCell)
   })
 
   test("resting markers use the dim marker colour so the glow stands out", () => {
@@ -131,6 +143,7 @@ describe("rail rendering", () => {
   test("a pressed marker darkens only that marker", () => {
     const cells = paint(view({ interaction: { pressed: { kind: "marker", id: "b" } } }))
     expect(cell(cells, 6).fg).toEqual(pressed)
+    expect(cell(cells, 6).bg).toEqual(background)
     expect(cell(cells, 7).bg).toEqual(background)
   })
 })
