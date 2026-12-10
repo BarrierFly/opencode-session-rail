@@ -105,28 +105,35 @@ describe("rail rendering", () => {
     expect(cell(cells, 4).char).toBe(" ")
   })
 
-  test("hovering a marker lights only its own glyph, with no filled cell", () => {
+  test("hovering a marker thickens it into a full bar across the rail", () => {
     const cells = paint(view({ interaction: { hover: { kind: "marker", id: "b" } } }))
     expect(cell(cells, 6).fg).toEqual(glow)
-    expect(cell(cells, 6).char).toBe("•")
-    // The cell keeps the rail background: nothing is filled or painted outside
-    // the marker's own glyph.
-    expect(cell(cells, 6).bg).toEqual(background)
+    expect(cell(cells, 6).char).toBe("█")
+    // Only the marker's own row changes; its neighbours stay background.
     expect(cell(cells, 5).bg).toEqual(background)
     expect(cell(cells, 7).bg).toEqual(background)
   })
 
-  test("the current marker is a thin bar and still changes colour on hover", () => {
+  test("hovering a wide marker fills every rail column", () => {
+    const cells = paint(view({ width: 3, interaction: { hover: { kind: "marker", id: "b" } } }))
+    for (let x = 0; x < 3; x++) {
+      expect(cells.get(`${x},6`)?.char).toBe("█")
+      expect(cells.get(`${x},6`)?.fg).toEqual(glow)
+    }
+  })
+
+  test("the thin current marker thickens on hover too", () => {
     const cells = paint(view({ interaction: { hover: { kind: "marker", id: "a" } } }))
-    // Row 0 is the current marker, drawn with the thin "▎" glyph.
-    expect(cell(cells, 0).char).toBe("▎")
+    // Row 0 is the current marker, drawn with the thin "▎" glyph at rest.
+    expect(cell(cells, 0).char).toBe("█")
     expect(cell(cells, 0).fg).toEqual(glow)
-    expect(cell(cells, 0).bg).toEqual(background)
   })
 
   test("resting markers use the dim marker colour so the glow stands out", () => {
     const cells = paint(view())
+    expect(cell(cells, 6).char).toBe("•")
     expect(cell(cells, 6).fg).toEqual(markerMuted)
+    expect(cell(cells, 0).char).toBe("▎")
     expect(cell(cells, 0).fg).toEqual(accent)
   })
 
@@ -138,10 +145,10 @@ describe("rail rendering", () => {
     expect(cell(cells, 4).char).toBe(" ")
   })
 
-  test("a pressed marker darkens only that marker", () => {
+  test("a pressed marker thickens and darkens only that marker", () => {
     const cells = paint(view({ interaction: { pressed: { kind: "marker", id: "b" } } }))
     expect(cell(cells, 6).fg).toEqual(pressed)
-    expect(cell(cells, 6).bg).toEqual(background)
+    expect(cell(cells, 6).char).toBe("█")
     expect(cell(cells, 7).bg).toEqual(background)
   })
 })

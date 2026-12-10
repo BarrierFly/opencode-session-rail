@@ -2,6 +2,13 @@ import type { OptimizedBuffer, RGBA } from "@opentui/core"
 import type { Glyphs, RailControl, RailInteraction, RailTick, ThumbGeometry } from "../types.js"
 import { clampThumb } from "./projection.js"
 
+/**
+ * Glyph used when a marker thickens on hover/press. A full block reads as a bar
+ * in any cell width and matches the thumb, so the thickened marker never looks
+ * like a different kind of control.
+ */
+const THICK_MARKER = "█"
+
 export interface RailTheme {
   readonly background: RGBA
   readonly textBase: RGBA
@@ -91,19 +98,20 @@ export function drawRail(buffer: OptimizedBuffer, view: RailView, offsetX = 0, o
     const control: RailControl = { kind: "marker", id: tick.id }
     const isPressed = sameControl(pressed, control)
     const isHovered = !isPressed && sameControl(hover, control)
-    const glyph = current ? view.glyphs.markerCurrent : view.glyphs.marker
-    let color = current ? theme.actionPrimary : theme.markerMuted
-    let attributes = current ? view.bold : 0
-    if (isPressed) {
-      color = theme.pressed
-    } else if (isHovered) {
-      // Only the marker's own glyph changes colour; nothing is filled or painted
-      // outside its cell. The glow is pushed away from the rail background so the
-      // thin bar glyph of the current marker is still visibly lit.
-      color = theme.glow
-      attributes = view.bold
+    if (isPressed || isHovered) {
+      // Thicken the marker to a bar that spans the rail's full width. On a
+      // one-column rail that is a solid cell; on a wider rail it fills every
+      // column. This is the visible extent of the marker's hit area, which has
+      // always been the whole rail row.
+      const color = isPressed ? theme.pressed : theme.glow
+      for (let x = 0; x < width; x++) {
+        buffer.setCell(offsetX + x, offsetY + tick.row, THICK_MARKER, color, theme.background, view.bold)
+      }
+      continue
     }
-    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, theme.background, attributes)
+    const glyph = current ? view.glyphs.markerCurrent : view.glyphs.marker
+    const color = current ? theme.actionPrimary : theme.markerMuted
+    buffer.setCell(offsetX, offsetY + tick.row, glyph, color, theme.background, current ? view.bold : 0)
   }
 
   if (thumb) {
