@@ -49,6 +49,8 @@ export class RailOverlay {
   private node: BoxRenderable | undefined
   private view: RailView | undefined
   private geometry: OverlayGeometry | undefined
+  private localX = Number.NaN
+  private localY = Number.NaN
   private renderCalls = 0
   private lastRenderAt = 0
   private paintFailures = 0
@@ -62,17 +64,32 @@ export class RailOverlay {
     this.handlers = handlers
   }
 
-  mount(): boolean {
+  /**
+   * Attach the rail under `parent` (the transcript's own container when the
+   * controller knows it).
+   *
+   * OpenTUI orders `zIndex` only between siblings inside one stacking context,
+   * not globally. A rail added straight to `renderer.root` is a sibling of the
+   * host's app root, so its zIndex of 1 paints it above every toast, dialog and
+   * completion popup nested inside that root. Sharing the transcript's parent
+   * keeps the rail above the transcript but below those host layers, because it
+   * now lives in the same stacking context as the transcript.
+   */
+  mount(parent?: Renderable): boolean {
+    const target = parent ?? this.renderer.root
     const existing = this.node
     if (existing && !existing.isDestroyed) {
-      if (this.isAttached(existing)) return true
-      if (!existing.parent) {
+      if (existing.parent === target && this.isAttached(existing)) return true
+      // The transcript can be rebuilt on a route change. Moving the node keeps
+      // its listeners and frame buffer and puts it beside the new transcript.
+      if (existing.parent && existing.parent !== target) {
         try {
-          this.renderer.root.add(existing)
+          existing.parent.remove(existing)
+          target.add(existing)
           this.requestRender()
           return true
         } catch {
-          // Fall through and rebuild the node.
+          // Fall through and rebuild under the target.
         }
       }
       try {
@@ -111,7 +128,7 @@ export class RailOverlay {
       node.onMouseUp = (event) => this.release(event)
       node.onMouseDragEnd = (event) => this.release(event)
       node.onMouseScroll = (event) => this.handlers.onScroll(event.scroll?.delta ?? 0, event)
-      this.renderer.root.add(node)
+      target.add(node)
       this.node = node
       this.requestRender()
       return true
@@ -126,11 +143,20 @@ export class RailOverlay {
     const node = this.node
     if (!node || node.isDestroyed) return
 
-    if (!this.geometry || !sameGeometry(this.geometry, geometry)) {
+    // `geometry` is in screen cells. The node is positioned inside its parent,
+    // so translate through the parent's screen origin. That origin can move
+    // (sidebar toggles, resize) without the rail rect changing, so it is read on
+    // every update instead of only when the rect differs.
+    const parent = node.parent
+    const localX = geometry.x - Math.trunc(parent?.screenX ?? 0)
+    const localY = geometry.y - Math.trunc(parent?.screenY ?? 0)
+    if (!this.geometry || !sameGeometry(this.geometry, geometry) || this.localX !== localX || this.localY !== localY) {
       this.geometry = geometry
+      this.localX = localX
+      this.localY = localY
       try {
-        node.left = geometry.x
-        node.top = geometry.y
+        node.left = localX
+        node.top = localY
         node.width = geometry.width
         node.height = geometry.height
       } catch {

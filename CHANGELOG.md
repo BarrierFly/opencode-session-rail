@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 — 2026-12-12
+
+Keep the rail below host popups.
+
+- Mount the overlay inside the transcript's own parent instead of directly under `renderer.root`. OpenTUI's `zIndex` only orders siblings within one stacking context, so a root-level sibling at zIndex 1 painted the rail above every toast, dialog, menu and completion popup nested under the app root, clipping their right edge. Sharing the transcript's parent keeps the rail above the transcript and below those host layers.
+- Translate screen cells to the parent's local coordinates on every update and move the node when the transcript is reparented, so the rail follows layout and route changes without drifting.
+- Test: a headless render test with a host overlay above the transcript's stacking context verifies the overlay wins where they overlap while the rail still paints above the transcript.
+
 ## 0.1.2 — 2026-12-10
 
 Make the thumb always usable and give the rail pointer feedback.

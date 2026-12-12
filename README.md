@@ -127,7 +127,7 @@ Markers are calibrated from mounted rows (`contentY = scrollTop + row.screenY - 
 
 ## Verification notes
 
-The repository tests include a headless OpenTUI 0.8.4 renderer that verifies painting over the native scrollbar column, screen-coordinate mouse handling, thumb dragging, wheel forwarding, hover/press painting, a track press that continues as a drag, and a fake-context integration test that loads the plugin and runs its commands.
+The repository tests include a headless OpenTUI 0.8.4 renderer that verifies painting over the native scrollbar column, screen-coordinate mouse handling, thumb dragging, wheel forwarding, hover/press painting, a track press that continues as a drag, host overlay stacking, and a fake-context integration test that loads the plugin and runs its commands.
 
 Not verified on a live OpenCode TUI in this environment:
 
@@ -169,8 +169,8 @@ keymap conflicts: none
 ## How it works
 
 - Finds the transcript `ScrollBoxRenderable` by scoring candidates (sticky bottom, transcript row ids, navigation slack), not by taking the first scrollbox.
-- Adds one absolute, buffered `BoxRenderable` under `renderer.root` at zIndex 1, so it is above the transcript and below completion/input/toast/dialog layers.
-- Paints every cell of the rail in `renderAfter`; the node is buffered so coordinates are local, with a full-frame fallback.
+- Adds one absolute, buffered `BoxRenderable` beside the transcript inside its parent at zIndex 1, so it is above the transcript and below completion/input/toast/dialog layers. OpenTUI's `zIndex` only orders siblings inside one stacking context: mounting the node directly under `renderer.root` made it paint above every host popup nested under the app root, clipping their right edge. It falls back to `renderer.root` when the transcript's parent is unavailable.
+- Paints every cell of the rail in `renderAfter`; the node is buffered so coordinates are local, with a full-frame fallback. Position is translated from screen cells through the parent's screen origin, so the rail follows the transcript when the layout moves or the host reparents it.
 
   Every frame the node paints rewrites the whole column. `BoxRenderable.renderSelf` clears the node's frame buffer to its background before `renderAfter`, so a paint that skipped cells would blank the rail for that frame (visible as flicker, because OpenTUI repaints for its own reasons — cursor blink, animations, host layout — between controller syncs).
 - Never inserts JSX between messages, never replaces host components, and only writes host state when `autoEnableScrollbar` explicitly forwards the host's own scrollbar command.

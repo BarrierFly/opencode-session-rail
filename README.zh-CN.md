@@ -127,7 +127,7 @@ Slash：`/rail toggle|outline|next|prev|latest|diagnose|on|off`。
 
 ## 验证说明
 
-仓库测试包含一个 OpenTUI 0.8.4 无头渲染器，验证了覆盖原生滚动条列、屏幕坐标鼠标处理、滑块拖拽、滚轮转发、悬停/按下绘制、点空白后继续拖动，以及用假 context 加载插件并驱动命令的集成测试。
+仓库测试包含一个 OpenTUI 0.8.4 无头渲染器，验证了覆盖原生滚动条列、屏幕坐标鼠标处理、滑块拖拽、滚轮转发、悬停/按下绘制、点空白后继续拖动、宿主弹层层级，以及用假 context 加载插件并驱动命令的集成测试。
 
 以下场景未在本环境的真实 OpenCode TUI 里验证：
 
@@ -167,8 +167,8 @@ keymap conflicts: none
 ## 实现要点
 
 - 按评分寻找转录区 `ScrollBoxRenderable`（sticky bottom、转录行 id、navigation slack），不取第一个 scrollbox。
-- 在 `renderer.root` 下挂一个 absolute、buffered 的 `BoxRenderable`，zIndex 1：盖住转录区，但低于补全/输入区/toast/对话框。
-- 每帧在 `renderAfter` 里写满整列；buffered 节点使用局部坐标，并保留整帧坐标兜底。`BoxRenderable.renderSelf` 会在 `renderAfter` 之前把节点自己的帧缓冲清成背景色，所以任何一帧少写单元格都会让整列空白一帧；宿主自身也会因为光标闪烁、动画、布局变化等原因重绘，若只在状态变化时重绘就会闪。
+- 在转录区自己的父节点里、紧挨着转录区挂一个 absolute、buffered 的 `BoxRenderable`，zIndex 1：盖住转录区，但低于补全/输入区/toast/对话框。OpenTUI 的 `zIndex` 只在同一层叠上下文的兄弟节点之间排序；之前直接挂在 `renderer.root` 下，会让轨道盖住宿主根节点内的所有弹层，切掉它们的右边缘。找不到转录区父节点时回退到 `renderer.root`。
+- 每帧在 `renderAfter` 里写满整列；buffered 节点使用局部坐标，并保留整帧坐标兜底。屏幕坐标会按父节点的屏幕原点换算成父节点内的相对坐标，布局移动或宿主重建转录区时轨道仍能对齐。`BoxRenderable.renderSelf` 会在 `renderAfter` 之前把节点自己的帧缓冲清成背景色，所以任何一帧少写单元格都会让整列空白一帧；宿主自身也会因为光标闪烁、动画、布局变化等原因重绘，若只在状态变化时重绘就会闪。
 - 不向消息之间插 JSX，不替换宿主组件；只有 `autoEnableScrollbar` 会显式转发宿主自己的滚动条命令。
 
 ## 开发

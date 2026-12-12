@@ -363,8 +363,12 @@ export class RailController {
 
     // The renderer root normally persists, but a hot reload or host route
     // rebuild can destroy our node. Re-create it if needed before drawing.
-    this.overlay.mount()
     this.ensureHost()
+    // Mount beside the transcript, inside its stacking context, so host popups
+    // (toasts, dialogs, completion) that live above that context also paint
+    // above the rail. A node attached directly to renderer.root would win over
+    // them because OpenTUI zIndex is scoped to siblings.
+    this.mountOverlay()
     const host = this.host
     if (!host) {
       this.overlay.hide()
@@ -488,6 +492,15 @@ export class RailController {
   private dropHost(): void {
     for (const off of this.hostOffs.splice(0)) off()
     this.host = undefined
+  }
+
+  /** Keep the overlay beside the current transcript, falling back to the root. */
+  private mountOverlay(): void {
+    try {
+      this.overlay.mount(this.host?.box.parent ?? undefined)
+    } catch {
+      this.overlay.mount()
+    }
   }
 
   private changeSession(sessionID: string): void {
